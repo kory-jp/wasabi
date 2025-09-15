@@ -2,6 +2,7 @@
 #![no_main]
 #![feature(offset_of)]
 
+use core::arch::asm;
 use core::mem::offset_of;
 use core::mem::size_of;
 use core::panic::PanicInfo;
@@ -14,7 +15,7 @@ type Result<T> = core::result::Result<T, &'static str>;
 
 #[repr(C)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-struct  EfiGuid {
+struct EfiGuid {
     pub data0: u32,
     pub data1: u16,
     pub data2: u16,
@@ -50,7 +51,7 @@ const _: () = assert!(offset_of!(EfiBootServicesTable, locate_protocol) == 320);
 #[repr(C)]
 struct EfiSystemTable {
     _reserved0: [u64; 12],
-    pub boot_services: &'static EfiBootServicesTable
+    pub boot_services: &'static EfiBootServicesTable,
 }
 
 const _: () = assert!(offset_of!(EfiSystemTable, boot_services) == 96);
@@ -69,7 +70,7 @@ const _: () = assert!(size_of::<EfiGraphicsOutputProtocolPixelInfo>() == 36);
 
 #[repr(C)]
 #[derive(Debug)]
-struct  EfiGraphicsOutputProtocolMode<'a> {
+struct EfiGraphicsOutputProtocolMode<'a> {
     pub max_mode: u32,
     pub mode: u32,
     pub info: &'a EfiGraphicsOutputProtocolPixelInfo,
@@ -80,7 +81,7 @@ struct  EfiGraphicsOutputProtocolMode<'a> {
 
 #[repr(C)]
 #[derive(Debug)]
-struct  EfiGraphicsOutputProtocol<'a> {
+struct EfiGraphicsOutputProtocol<'a> {
     reserved: [u64; 3],
     pub mode: &'a EfiGraphicsOutputProtocolMode<'a>,
 }
@@ -100,24 +101,29 @@ fn locate_graphic_protocol<'a>(
     Ok(unsafe { &*graphic_output_protocol })
 }
 
+pub fn hlt() {
+    unsafe { asm!("hlt") }
+}
+
 #[no_mangle]
 fn efi_main(_image_handle: EfiHandle, efi_system_table: &EfiSystemTable) {
     let efi_graphics_output_protocol = locate_graphic_protocol(efi_system_table).unwrap();
     let vram_addr = efi_graphics_output_protocol.mode.frame_buffer_base;
     let vram_byte_size = efi_graphics_output_protocol.mode.frame_buffer_size;
     let vram = unsafe {
-        slice::from_raw_parts_mut(
-            vram_addr as *mut u32, 
-            vram_byte_size / size_of::<u32>(),
-        )
+        slice::from_raw_parts_mut(vram_addr as *mut u32, vram_byte_size / size_of::<u32>())
     };
     for e in vram {
         *e = 0xffffff;
     }
-    loop {}
+    loop {
+        hlt();
+    }
 }
 
 #[panic_handler]
 fn panic(_info: &PanicInfo) -> ! {
-    loop {}
+    loop {
+        hlt();
+    }
 }
